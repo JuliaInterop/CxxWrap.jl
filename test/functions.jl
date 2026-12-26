@@ -231,6 +231,25 @@ let safe_uint64_array = CxxWrap.@safe_cfunction(uint64_array, Ptr{UInt64}, (Int3
   @test CppTestFunctions.test_safe_cfunction_uint64(safe_uint64_array) == 3
 end
 
+@test CppTestFunctions.test_real(42)
+@test CppTestFunctions.test_real(Float32(43f0))
+@test CppTestFunctions.test_int(Cint(44))
+@test CppTestFunctions.test_int(45)
+
+# Duplicate signature detection must account for keyword arguments:
+# two functions differing only in their kwargs are distinct Julia methods,
+# while identical signatures are still detected as duplicates
+let sig_base = CxxWrap.CxxWrapCore.function_signature(:(f(a::Int; x::Float64 = 1.0)::String = body)),
+    sig_other_kwarg = CxxWrap.CxxWrapCore.function_signature(:(f(a::Int; y::Float64 = 1.0)::String = body)),
+    sig_identical = CxxWrap.CxxWrapCore.function_signature(:(f(a::Int; x::Float64 = 1.0)::String = body)),
+    sig_other_posarg = CxxWrap.CxxWrapCore.function_signature(:(f(a::Int32; x::Float64 = 1.0)::String = body)),
+    sig_no_kwarg = CxxWrap.CxxWrapCore.function_signature(:(f(a::Int)::String = body))
+  @test sig_base != sig_other_kwarg
+  @test sig_base == sig_identical
+  @test sig_base != sig_other_posarg
+  @test sig_base != sig_no_kwarg
+end
+
 end # testset end
 
 # Performance tests
