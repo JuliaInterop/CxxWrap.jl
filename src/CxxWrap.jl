@@ -561,7 +561,6 @@ end
 else
   argument_overloads(t::Type{Cuint}) = [Int]
 end
-argument_overloads(t::Type{Float64}) = [Int, Irrational]
 function argument_overloads(t::Type{Array{AbstractString,1}})
   return [Array{String,1}]
 end
@@ -601,6 +600,7 @@ map_julia_arg_type(a::Type{StrictlyTypedNumber{T}}) where {T} = T
 map_julia_arg_type(a::Type{StrictlyTypedNumber{CxxBool}}) = Union{Bool,CxxBool}
 map_julia_arg_type(x::Type{CxxBool}) = Union{Bool,CxxBool}
 map_julia_arg_type(x::Type{T}) where {T<:Integer} = map_julia_arg_type(x, Base.invokelatest(cpp_trait_type, T))
+map_julia_arg_type(x::Type{<:Real}) = Real
 map_julia_arg_type(x::Type{<:Integer}, ::Type{IsNormalType}) = Integer
 map_julia_arg_type(x::Type{<:Integer}, ::Type{IsCxxType}) = x
 
@@ -762,11 +762,12 @@ function build_function_expression(func::CppFunctionInfo, funcidx, julia_mod)
 
   function_expression = :($(make_func_declaration((func.name,func.override_module), pos_argmap, kw_argmap, julia_mod))::$(map_julia_return_type(func.julia_return_type)) = $convert_return($call_exp))
 
+  doc_expression = function_expression
   if func.doc != ""
-    function_expression = :(Core.@doc $(func.doc) $function_expression)
+    doc_expression = :(Core.@doc $(func.doc) $function_expression)
   end
 
-  return function_expression
+  return doc_expression, function_expression
 end
 
 function makereftype(::Type{T}, mod) where {T}
@@ -813,6 +814,14 @@ function wrap_reference_converters(julia_mod)
   end
 end
 
+# Compute a tuple identifying the Julia signature of a function expression,
+# used to detect duplicate signatures among wrapped functions. Keyword
+# arguments are included because splitdef separates them from positional args.
+function function_signature(funcexpr)
+  splitfuncdef = MacroTools.splitdef(funcexpr)
+  return (splitfuncdef[:name], splitfuncdef[:args]..., splitfuncdef[:kwargs]...)
+end
+
 # Wrap functions from the cpp module to the passed julia module
 function wrap_functions(functions, julia_mod)
   cxxp = Base.invokelatest(getproperty, julia_mod, :__cxxwrap_pointers)
@@ -823,13 +832,22 @@ function wrap_functions(functions, julia_mod)
   end
   precompiling = true
 
+  seenexprs = Set{Tuple}()
+
   for func in functions
     (mkey,fptrs) = _register_function_pointers(func, precompiling)
     push!(cxxmk, mkey)
     push!(cxxp, fptrs)
     funcidx = length(cxxp)
 
-    Core.eval(julia_mod, build_function_expression(func, funcidx, julia_mod))
+    docfuncexpr, funcexpr = build_function_expression(func, funcidx, julia_mod)
+    funcsig = function_signature(funcexpr)
+    if funcsig in seenexprs
+      error("Duplicate function signature generated for: $(funcexpr)")
+    end
+    push!(seenexprs, funcsig)
+
+    Core.eval(julia_mod, docfuncexpr)
   end
 end
 

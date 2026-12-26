@@ -479,18 +479,17 @@ The C++ function does not even have to be `operator()`, but of course it is most
 
 ## Automatic argument conversion
 
-By default, overloaded signatures for wrapper methods are generated, so a method taking a `double` in C++ can be called with e.g. an `Int` in Julia.
+By default, arguments of C++ floating-point types are mapped to the Julia `Real` abstract type, so a method taking a `double` in C++ can be called with e.g. an `Int` in Julia.
 Wrapping a function like this:
 
 ```c++
 mod.method("half_lambda", [](const double a) {return a*0.5;});
 ```
 
-then yields the methods:
+then yields the method:
 
 ```julia
-half_lambda(arg1::Int64)
-half_lambda(arg1::Float64)
+half_lambda(arg1::Real)
 ```
 
 In some cases (e.g. when a template parameter depends on the number type) this is not desired, so the behavior can be disabled on a per-argument basis using the `StrictlyTypedNumber` type.
@@ -1064,6 +1063,12 @@ The reason for this change is that the old method caused crahses on macOS with A
 ## Breaking changes in v0.17
 
 * The binary parts of dependent packages need to be rebuilt against `libcxxwrap-julia` 0.14, which has a better way of adding STL functionality. This means the `apply_stl` function has been removed and calls to it should just be removed, since the appropriate types are now generated automatically.
+
+## Breaking changes in v0.18
+
+* Arguments of C++ floating-point types (`float`, `double`, `long double`) are now mapped to the Julia `Real` abstract type instead of `Float32` or `Float64`; previously a `double` argument generated a method of type `Union{Float64,Int,Irrational}`. Any Julia value of type `Real` can still be passed, so existing calls keep working, but the generated method signatures are wider than before.
+* As a consequence, two overloads of the same function name that differ only in the width of a floating-point type (e.g. a `float` and a `double` overload) now generate the same Julia signature. CxxWrap 0.18 raises a `Duplicate function signature generated` error when duplicate function signatures are produced, so wrapping such a module fails. To keep the signatures distinct, use `jlcxx::StrictlyTypedNumber` for one of the types on the C++ side.
+* More generally, `@wrapmodule` now raises an error when two wrapped functions generate the same Julia signature, whereas previously the later definition silently replaced the earlier one.
 
 ## References
 * [JuliaCon 2020 Talk: Julia and C++: a technical overview of CxxWrap.jl](https://www.youtube.com/watch?v=u7IaXwKSUU0)
